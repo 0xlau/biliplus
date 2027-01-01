@@ -8,6 +8,14 @@
   pointer-events: none !important;
   transform: translateY(var(--biliplus-load-more-offset, 0)) !important;
 }
+.biliplus-rolled-out {
+  display: none !important;
+}
+.biliplus-roll-anchor-pulse {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(var(--biliplus-roll-anchor-offset, 0)) !important;
+}
 .biliplus-hide-hot-search-list .search-panel .trending {
   display: none !important;
 }

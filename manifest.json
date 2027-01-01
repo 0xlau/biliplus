@@ -29,6 +29,7 @@
     {
       "js": [
         "scripts/feed-roll-history-btn.js",
+        "scripts/feed-roll-refresh-all.js",
         "scripts/clean-home-page.js"
       ],
       "matches": [

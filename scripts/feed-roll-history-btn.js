@@ -39,30 +39,56 @@
     const trimToLimit = () => {
       const overflow = snapshots.length - historyLimit;
       if (overflow <= 0) {
-        return;
+        return 0;
       }
       snapshots.splice(0, overflow);
       index = Math.max(0, index - overflow);
+      return overflow;
+    };
+
+    let lastTransition = {
+      action: 'init',
+      savedCurrent: false,
+      trimmed: 0,
+      index: 0,
+      length: 0,
     };
 
     const saveBeforeRoll = snapshot => {
       if (!validSnapshot(snapshot)) {
-        return;
+        return {
+          saved: false,
+          trimmed: 0,
+          prevIndex: index,
+          index,
+          length: snapshots.length,
+        };
       }
 
+      const prevIndex = index;
+      let trimmed = 0;
       if (index === snapshots.length) {
         if (!snapshotsEqual(snapshots[snapshots.length - 1], snapshot)) {
           snapshots.push(snapshot);
-          trimToLimit();
+          trimmed = trimToLimit();
         }
       } else {
         snapshots[index] = snapshot;
         snapshots.splice(index + 1);
       }
       index = snapshots.length;
+      return {
+        saved: true,
+        trimmed,
+        prevIndex,
+        index,
+        length: snapshots.length,
+      };
     };
 
     const back = currentSnapshot => {
+      let savedCurrent = false;
+      let trimmed = 0;
       if (index === snapshots.length) {
         if (!validSnapshot(currentSnapshot)) {
           return null;
@@ -74,13 +100,21 @@
           return null;
         }
         snapshots.push(currentSnapshot);
-        trimToLimit();
+        savedCurrent = true;
+        trimmed = trimToLimit();
       }
 
       if (index <= 0) {
         return null;
       }
       index -= 1;
+      lastTransition = {
+        action: 'back',
+        savedCurrent,
+        trimmed,
+        index,
+        length: snapshots.length,
+      };
       return snapshots[index] || null;
     };
 
@@ -89,6 +123,13 @@
         return null;
       }
       index += 1;
+      lastTransition = {
+        action: 'next',
+        savedCurrent: false,
+        trimmed: 0,
+        index,
+        length: snapshots.length,
+      };
       return snapshots[index] || null;
     };
 
@@ -99,12 +140,21 @@
       canGoNext: index < snapshots.length - 1,
     });
 
+    const getLastTransition = () => lastTransition;
+
     const reset = () => {
       snapshots.splice(0);
       index = 0;
+      lastTransition = {
+        action: 'reset',
+        savedCurrent: false,
+        trimmed: 0,
+        index: 0,
+        length: 0,
+      };
     };
 
-    return { saveBeforeRoll, back, next, getState, reset };
+    return { saveBeforeRoll, back, next, getState, getLastTransition, reset };
   };
 
   const isEditableElement = element => {
@@ -251,7 +301,7 @@
       .filter(Boolean)
       .join('\n');
 
-  const restoreFeed = snapshot => {
+  const restoreFeed = (snapshot, detail = null) => {
     if (!Array.isArray(snapshot) || snapshot.length === 0) {
       return false;
     }
@@ -293,9 +343,9 @@
 
     // The insertion mutations let active content filters re-apply live/ad
     // visibility. Keep the event as an explicit integration signal for other
-    // BiliPlus modules that may need to refresh restored feed nodes.
+    // BiliPlus modules (such as below-fold feed history) to stay in sync.
     documentObject.dispatchEvent(
-      new CustomEvent('biliplus:feed-history-restored')
+      new CustomEvent('biliplus:feed-history-restored', { detail })
     );
     return true;
   };
@@ -321,7 +371,7 @@
       nativeSnapshot = currentSnapshot;
     }
     const snapshot = history.back(currentSnapshot);
-    if (snapshot && restoreFeed(snapshot)) {
+    if (snapshot && restoreFeed(snapshot, history.getLastTransition())) {
       displayingHistory = !snapshotsEqual(snapshot, nativeSnapshot);
     }
     updateButtonStates();
@@ -329,7 +379,7 @@
 
   const handleNext = () => {
     const snapshot = history.next();
-    if (snapshot && restoreFeed(snapshot)) {
+    if (snapshot && restoreFeed(snapshot, history.getLastTransition())) {
       displayingHistory = !snapshotsEqual(snapshot, nativeSnapshot);
     }
     updateButtonStates();
@@ -485,6 +535,7 @@
     nativeSnapshot = null;
     nativeLoading = false;
     displayingHistory = false;
+    documentObject.dispatchEvent(new CustomEvent('biliplus:feed-history-reset'));
   };
 
   const syncRouteState = () => {
@@ -555,9 +606,12 @@
         const previousNativeSnapshot = nativeSnapshot?.length
           ? nativeSnapshot
           : visibleSnapshot;
-        history.saveBeforeRoll(visibleSnapshot);
+        const rollMeta = history.saveBeforeRoll(visibleSnapshot);
+        documentObject.dispatchEvent(
+          new CustomEvent('biliplus:feed-before-roll', { detail: rollMeta })
+        );
         if (displayingHistory && nativeSnapshot) {
-          restoreFeed(nativeSnapshot);
+          restoreFeed(nativeSnapshot, { action: 'restore-native' });
         }
         displayingHistory = false;
         scheduleNativeCapture(previousNativeSnapshot);

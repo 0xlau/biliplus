@@ -44,6 +44,7 @@ test('full settings page exposes every new preference once', () => {
     'hide-live-content',
     'hide-ad-content',
     'feed-roll-history-btn',
+    'feed-roll-refresh-all',
     'reject-information-cocoon',
     'stepless-video-rate',
     'video-rate-remember',
