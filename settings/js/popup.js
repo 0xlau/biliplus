@@ -4,6 +4,7 @@ const MODULE_KEYS = Object.freeze({
     'hide-live-content',
     'hide-ad-content',
     'feed-roll-history-btn',
+    'feed-roll-refresh-all',
     'reject-information-cocoon'
   ],
   playback: ['stepless-video-rate', 'video-rate-remember', 'auto-widescreen', 'auto-subtitle'],
