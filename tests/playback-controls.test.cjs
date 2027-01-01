@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   PlaybackRateKeeper,
   formatRate,
+  getDeepActiveElement,
   getRateShortcutAction,
   isSequentialPlaybackContext,
   isWidescreenEntered,
@@ -81,6 +82,58 @@ test('safe shortcuts work outside editors and ignore browser modifiers', () => {
   );
   assert.equal(getRateShortcutAction({ code: 'Minus', key: '-', target: inputTarget }, inputTarget), null);
   assert.equal(getRateShortcutAction({ code: 'Equal', key: '=', ctrlKey: true, target: plainTarget }, plainTarget), null);
+});
+
+test('shortcuts preserve typing in Shadow DOM editors while staying active on range sliders and idle Windows IME', () => {
+  const host = { nodeType: 1, tagName: 'BILI-COMMENTS', getAttribute: () => null, closest: () => null };
+  const shadowEditor = {
+    nodeType: 1,
+    tagName: 'DIV',
+    isContentEditable: true,
+    getAttribute: (name) => (name === 'contenteditable' ? 'true' : null),
+    closest: () => null
+  };
+  const body = { nodeType: 1, tagName: 'BODY', getAttribute: () => null, closest: () => null };
+
+  for (const [key, code] of [['0', 'Digit0'], ['-', 'Minus'], ['+', 'Equal'], ['0', 'Numpad0']]) {
+    assert.equal(
+      getRateShortcutAction(
+        { key, code, target: host, composedPath: () => [shadowEditor, host, body] },
+        host
+      ),
+      null
+    );
+  }
+
+  const deepTextarea = { nodeType: 1, tagName: 'TEXTAREA', getAttribute: () => null, closest: () => null };
+  assert.equal(
+    getDeepActiveElement({ activeElement: { shadowRoot: { activeElement: deepTextarea } } }),
+    deepTextarea
+  );
+
+  // Range slider focus (e.g. stepless rate slider) should still allow shortcuts, while number inputs should not.
+  const rangeSlider = { nodeType: 1, tagName: 'INPUT', getAttribute: (n) => (n === 'type' ? 'range' : null), closest: () => null };
+  const numberInput = { nodeType: 1, tagName: 'INPUT', getAttribute: (n) => (n === 'type' ? 'number' : null), closest: () => null };
+  assert.deepEqual(
+    getRateShortcutAction({ code: 'Equal', key: '=', target: rangeSlider, composedPath: () => [rangeSlider, body] }, rangeSlider),
+    { type: 'adjust', delta: 0.1 }
+  );
+  assert.equal(
+    getRateShortcutAction({ code: 'Digit0', key: '0', target: numberInput, composedPath: () => [numberInput, body] }, numberInput),
+    null
+  );
+
+  // Idle Windows Chinese IME often reports keyCode 229 with key === 'Process' outside editors.
+  assert.deepEqual(
+    getRateShortcutAction({ code: 'Equal', key: 'Process', keyCode: 229, target: body, composedPath: () => [body] }, body),
+    { type: 'adjust', delta: 0.1 }
+  );
+
+  // Shift + Minus produces underscore and should not step rate.
+  assert.equal(
+    getRateShortcutAction({ code: 'Minus', key: '_', shiftKey: true, target: body, composedPath: () => [body] }, body),
+    null
+  );
 });
 
 test('remembered rate survives player replacement and initialization resets', () => {

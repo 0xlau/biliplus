@@ -173,4 +173,19 @@ test('R never hijacks editing, composition, repeat or modifier shortcuts', () =>
     ),
     false
   );
+
+  const shadowEditor = {
+    nodeType: 1,
+    isContentEditable: true,
+    closest: () => null,
+  };
+  assert.equal(
+    feed.shouldHandleRollShortcut(
+      makeEvent({ composedPath: () => [shadowEditor, plainTarget] }),
+      homeLocation,
+      plainTarget,
+      true
+    ),
+    false
+  );
 });

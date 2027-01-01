@@ -174,8 +174,23 @@
         !event.metaKey &&
         !event.shiftKey &&
         !isEditableElement(event.target) &&
-        !isEditableElement(activeElement)
+        !isEditableElement(activeElement) &&
+        !(
+          typeof event.composedPath === 'function' &&
+          event.composedPath().some(isEditableElement)
+        )
     );
+
+  // Shadow DOM 内的输入框（如新版评论区）会被 document.activeElement 重定向为宿主。
+  const getDeepActiveElement = documentObject => {
+    let active = documentObject && documentObject.activeElement;
+    let guard = 0;
+    while (active && active.shadowRoot && active.shadowRoot.activeElement && guard < 32) {
+      active = active.shadowRoot.activeElement;
+      guard += 1;
+    }
+    return active || null;
+  };
 
   const api = {
     snapshotsEqual,
@@ -583,7 +598,7 @@
           globalScope.__BILIPLUS_BROWSER_TEST__ === true
             ? { hostname: 'www.bilibili.com', pathname: '/' }
             : globalScope.location,
-          documentObject.activeElement,
+          getDeepActiveElement(documentObject),
           canClick
         )
       ) {
