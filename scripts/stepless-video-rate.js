@@ -72,26 +72,106 @@
     return AUTOPLAY_MODES.has(value) ? value : 'keep';
   }
 
+  const EDITABLE_SELECTOR = [
+    'input',
+    'textarea',
+    'select',
+    '[contenteditable]:not([contenteditable="false"])',
+    '[role="textbox"]',
+    '[role="searchbox"]',
+    '[role="combobox"]',
+    '[role="spinbutton"]'
+  ].join(', ');
+
+  const NON_TEXT_INPUT_TYPES = new Set([
+    'button',
+    'checkbox',
+    'color',
+    'file',
+    'hidden',
+    'image',
+    'radio',
+    'range',
+    'reset',
+    'submit'
+  ]);
+
+  function isEditableElement(element) {
+    if (!element || typeof element !== 'object') return false;
+    if (element.nodeType !== undefined && element.nodeType !== 1) return false;
+    if (element.isContentEditable) return true;
+
+    const tagName = String(element.tagName || '').toLowerCase();
+    if (tagName === 'textarea' || tagName === 'select') return true;
+    if (tagName === 'input') {
+      const inputType = String(
+        (typeof element.getAttribute === 'function' ? element.getAttribute('type') : element.type) ||
+        element.type ||
+        'text'
+      ).toLowerCase();
+      return !NON_TEXT_INPUT_TYPES.has(inputType);
+    }
+
+    const editable = typeof element.getAttribute === 'function'
+      ? element.getAttribute('contenteditable')
+      : null;
+    if (editable !== null && editable !== undefined && String(editable).toLowerCase() !== 'false') {
+      return true;
+    }
+
+    const role = typeof element.getAttribute === 'function' ? element.getAttribute('role') : null;
+    return ['textbox', 'searchbox', 'combobox', 'spinbutton'].includes(String(role || '').toLowerCase());
+  }
+
   function isEditableTarget(target) {
     if (!target || typeof target !== 'object') return false;
-    if (target.isContentEditable) return true;
-
-    const tagName = String(target.tagName || '').toLowerCase();
-    if (['input', 'textarea', 'select', 'button'].includes(tagName)) return true;
-
+    if (isEditableElement(target)) return true;
     if (typeof target.closest !== 'function') return false;
-    return Boolean(target.closest('input, textarea, select, button, [contenteditable="true"], [role="textbox"]'));
+    const matched = target.closest(EDITABLE_SELECTOR);
+    return Boolean(matched && isEditableElement(matched));
+  }
+
+  /**
+   * B 站新版评论区、部分弹窗使用 Shadow DOM。document 级监听拿到的
+   * event.target / document.activeElement 会被重定向为外层宿主（如
+   * <bili-comments>），必须沿 composedPath 和 shadowRoot.activeElement
+   * 深入查找真实焦点，否则会把评论框里的 0、-、+ 误当成倍速快捷键拦截。
+   */
+  function getDeepActiveElement(root) {
+    let active = root && root.activeElement;
+    let guard = 0;
+    while (active && active.shadowRoot && active.shadowRoot.activeElement && guard < 32) {
+      active = active.shadowRoot.activeElement;
+      guard += 1;
+    }
+    return active || null;
+  }
+
+  function eventPathHasEditable(event) {
+    const path = event && typeof event.composedPath === 'function' ? event.composedPath() : [];
+    if (Array.isArray(path) && path.length > 0) {
+      return path.some(isEditableElement);
+    }
+    return isEditableTarget(event && event.target);
   }
 
   function getRateShortcutAction(event, activeElement) {
+    // 不要用 keyCode === 229 过滤：Windows 中文输入法开启时，即使不在输入框内，
+    // 按 - / = / + / 0 也常带有 keyCode === 229；输入框保护由下方的可编辑检测负责。
     if (!event || event.defaultPrevented || event.isComposing) return null;
     if (event.ctrlKey || event.metaKey || event.altKey) return null;
-    if (isEditableTarget(event.target) || isEditableTarget(activeElement)) return null;
+    if (
+      eventPathHasEditable(event) ||
+      isEditableTarget(event.target) ||
+      isEditableTarget(activeElement)
+    ) {
+      return null;
+    }
 
     const code = event.code || '';
     const key = event.key || '';
 
-    if (code === 'NumpadSubtract' || code === 'Minus' || key === '-') {
+    if (code === 'NumpadSubtract' || (!event.shiftKey && code === 'Minus') || key === '-') {
       return { type: 'adjust', delta: -RATE_STEP };
     }
 
@@ -365,7 +445,9 @@
     RATE_STEP,
     PlaybackRateKeeper,
     formatRate,
+    getDeepActiveElement,
     getRateShortcutAction,
+    isEditableElement,
     hasSequentialPath,
     isEditableTarget,
     isSequentialPlaybackContext,
@@ -689,7 +771,7 @@
 
   function handleRateShortcut(event) {
     if (!featureEnabled('steplessRate') || !findPlayerVideo()) return;
-    const action = getRateShortcutAction(event, document.activeElement);
+    const action = getRateShortcutAction(event, getDeepActiveElement(document));
     if (!action) return;
 
     event.preventDefault();
