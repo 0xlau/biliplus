@@ -9,7 +9,8 @@
   "content_scripts": [
     {
       "js": [
-        "scripts/information-cocoon-status.js"
+        "scripts/information-cocoon-status.js",
+        "scripts/ad-filter-early.js"
       ],
       "matches": [
         "https://*.bilibili.com/*"

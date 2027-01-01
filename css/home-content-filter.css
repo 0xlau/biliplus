@@ -10,6 +10,41 @@ html[biliplus-hide-ad-content] .recommended-container_floor-aside .container {
   grid-auto-flow: row dense;
 }
 
+/*
+ * 固定广告位（2027-01 实测选择器，均为 B 站广告专用类名，不依赖标题文字）。
+ * 整块隐藏而不是只隐藏图片：B 站在广告位底层埋了“该内容被 AdBlock 类插件屏蔽”
+ * 提示层，只隐藏图片会把提示层露出来。
+ */
+html[biliplus-hide-ad-content] body > .adcard,
+html[biliplus-hide-ad-content] .palette-button-adcard,
+html[biliplus-hide-ad-content] .fixed-card:has(> .palette-button-adcard),
+html[biliplus-hide-ad-content] #slide_ad,
+html[biliplus-hide-ad-content] .slide-ad-exp,
+html[biliplus-hide-ad-content] .video-card-ad-small,
+html[biliplus-hide-ad-content] .ad-report.ad-floor-exp,
+html[biliplus-hide-ad-content] .ad-report.strip-ad,
+html[biliplus-hide-ad-content] .ad-report.right-bottom-banner,
+html[biliplus-hide-ad-content] .ad-report.left-banner,
+html[biliplus-hide-ad-content] .video-page-game-card-small,
+html[biliplus-hide-ad-content] .brand-ad-list,
+html[biliplus-hide-ad-content] .activity-game-list,
+html[biliplus-hide-ad-content] .bili-dyn-ads {
+  display: none !important;
+}
+
+/* 首页轮播：广告帧不能直接移除（会打乱轮播位移），改为透明占位并由脚本自动跳过。 */
+html[biliplus-hide-ad-content] .vui_carousel__slide[data-biliplus-carousel-ad] .carousel-area {
+  visibility: hidden !important;
+}
+
+html[biliplus-hide-ad-content] .carousel-dots-dot[data-biliplus-carousel-ad] {
+  display: none !important;
+}
+
+html[biliplus-hide-ad-content] .recommended-swipe[data-biliplus-carousel-on-ad] .carousel-footer-text {
+  visibility: hidden !important;
+}
+
 /* Live-room focus mode: remove the chat/rank rail and reclaim its width. */
 html[biliplus-hide-live-content] #aside-area-vm,
 html[biliplus-hide-live-content] .player-and-aside-area > .aside-area,

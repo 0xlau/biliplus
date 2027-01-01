@@ -31,19 +31,35 @@
   const HOME_GRID_SELECTOR =
     '.recommended-container_floor-aside .container';
 
+  // 隐藏卡片时需要提升到“网格直接子元素”的布局容器，否则会留下空格子。
+  // 搜索页的卡片外面包了一层 .col_3 栅格列。
+  const LAYOUT_GRID_SELECTORS = [
+    HOME_GRID_SELECTOR,
+    '.search-page .video-list',
+    '.search-content .video-list',
+    '.video-list.row',
+  ];
+
   const BADGE_SELECTOR = [
     '.bili-video-card__info--ad',
+    '.bili-video-card__info--creative-ad',
     '.bili-video-card__info--badge',
     '.bili-video-card__badge',
     '.bili-video-card__info--reason',
+    '.bili-video-card__stats--text',
     '.rcmd-tag',
     '.vui_tag',
-    '[class*="ad-tag"]',
-    '[class*="live-tag"]',
+    '.badge-text',
+    '.ad-tag',
+    '.live-tag',
   ].join(',');
 
+  // 只有广告位才会出现的结构标记（2027-01 实测：首页信息流、搜索结果、视频页右栏）。
   const AD_MARKER_SELECTOR = [
     '.bili-video-card__info--ad',
+    '.bili-video-card__info--creative-ad',
+    '.bili-video-card__stats--ad',
+    '.ad-report',
     '.ad-card',
     '.adcard',
     '.cm-card',
@@ -70,6 +86,7 @@
       String(href || '').trim()
     );
 
+  // B 站所有商业广告点击都经过 cm.bilibili.com 计费跳转，这是最可靠的信号。
   const isAdHref = href =>
     /^(?:https?:)?\/\/(?:cm|ad)\.bilibili\.com(?:[/:?#]|$)/i.test(
       String(href || '').trim()
@@ -144,7 +161,11 @@
     if (!card || typeof card.closest !== 'function') {
       return card || null;
     }
-    const grid = card.closest(HOME_GRID_SELECTOR);
+    let grid = null;
+    for (const selector of LAYOUT_GRID_SELECTORS) {
+      grid = card.closest(selector);
+      if (grid) break;
+    }
     if (!grid) {
       return card;
     }
@@ -317,6 +338,111 @@
     }
   };
 
+  /**
+   * 首页轮播图广告：轮播靠 translate 百分比定位，删除/隐藏某一帧会错位，
+   * 所以只把广告帧做成透明占位，并在它成为当前帧时按用户浏览方向自动跳过。
+   */
+  const carousel = {
+    direction: 'next',
+    lastSkipAt: 0,
+    consecutiveSkips: 0,
+    arrowsBound: new WeakSet(),
+  };
+
+  const isCarouselAdSlide = slide =>
+    Array.from(
+      slide.querySelectorAll('a[href], [data-target-url]'),
+      element =>
+        element.getAttribute('href') ||
+        element.getAttribute('data-target-url') ||
+        ''
+    ).some(isAdHref) || Boolean(slide.querySelector(AD_MARKER_SELECTOR));
+
+  const clearCarouselMarks = () => {
+    for (const element of documentObject.querySelectorAll(
+      '[data-biliplus-carousel-ad], [data-biliplus-carousel-on-ad]'
+    )) {
+      element.removeAttribute('data-biliplus-carousel-ad');
+      element.removeAttribute('data-biliplus-carousel-on-ad');
+    }
+  };
+
+  const syncCarousel = () => {
+    const active = state.enabled && state.hideAds;
+    const swipe = documentObject.querySelector('.recommended-swipe');
+    if (!active || !swipe) {
+      return;
+    }
+
+    const slides = Array.from(swipe.querySelectorAll('.vui_carousel__slide'));
+    if (slides.length === 0) {
+      return;
+    }
+
+    const adIndexes = new Set();
+    let realSlides = 0;
+    for (const slide of slides) {
+      const isAd = isCarouselAdSlide(slide);
+      if (slide.hasAttribute('data-biliplus-carousel-ad') !== isAd) {
+        slide.toggleAttribute('data-biliplus-carousel-ad', isAd);
+      }
+      const index = slide.querySelector('.carousel-area')?.getAttribute('data-index');
+      if (index !== null && index !== undefined) {
+        realSlides = Math.max(realSlides, Number(index) + 1);
+        if (isAd) adIndexes.add(Number(index));
+      }
+    }
+
+    const dots = swipe.querySelectorAll('.carousel-dots-dot');
+    dots.forEach((dot, index) => {
+      const isAd = adIndexes.has(index);
+      if (dot.hasAttribute('data-biliplus-carousel-ad') !== isAd) {
+        dot.toggleAttribute('data-biliplus-carousel-ad', isAd);
+      }
+    });
+
+    const arrows = swipe.querySelectorAll('.carousel-arrows button');
+    arrows.forEach((button, index) => {
+      if (carousel.arrowsBound.has(button)) return;
+      carousel.arrowsBound.add(button);
+      button.addEventListener('click', event => {
+        if (event.isTrusted) carousel.direction = index === 0 ? 'prev' : 'next';
+      });
+    });
+
+    const current = swipe.querySelector('.vui_carousel__slide--current');
+    const onAd = Boolean(current?.hasAttribute('data-biliplus-carousel-ad'));
+    swipe.toggleAttribute('data-biliplus-carousel-on-ad', onAd);
+    if (!onAd) {
+      carousel.consecutiveSkips = 0;
+      return;
+    }
+
+    // 全部都是广告时不再跳转，避免死循环。
+    if (adIndexes.size >= realSlides || carousel.consecutiveSkips > realSlides + 1) {
+      return;
+    }
+    const now = Date.now();
+    if (now - carousel.lastSkipAt < 250) {
+      setTimeout(syncCarousel, 260);
+      return;
+    }
+    const button = arrows[carousel.direction === 'prev' ? 0 : arrows.length - 1];
+    if (!button) return;
+    carousel.lastSkipAt = now;
+    carousel.consecutiveSkips += 1;
+    button.click();
+  };
+
+  let carouselTimer = null;
+  const scheduleCarouselSync = () => {
+    if (carouselTimer) return;
+    carouselTimer = setTimeout(() => {
+      carouselTimer = null;
+      syncCarousel();
+    }, 30);
+  };
+
   const flushScans = () => {
     scanScheduled = false;
     const roots = Array.from(pendingRoots);
@@ -324,6 +450,7 @@
     for (const root of roots) {
       scanRoot(root);
     }
+    scheduleCarouselSync();
   };
 
   const scheduleScan = root => {
@@ -376,6 +503,7 @@
     observer?.disconnect();
     observer = undefined;
     pendingRoots.clear();
+    clearCarouselMarks();
 
     for (const card of documentObject.querySelectorAll(
       '.biliplus-filtered-live-content, .biliplus-filtered-ad-content'
@@ -396,6 +524,8 @@
     if (state.enabled && (state.hideLive || state.hideAds)) {
       scanRoot(documentObject.documentElement);
       startObserver();
+      if (!state.hideAds) clearCarouselMarks();
+      scheduleCarouselSync();
     } else {
       stopObserverAndClear();
     }
