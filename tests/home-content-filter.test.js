@@ -62,3 +62,40 @@ test('promotes nested homepage cards to their direct grid item', () => {
   };
   assert.equal(filter.findLayoutCardRoot(sidebarCard), sidebarCard);
 });
+
+test('promotes search result ad cards to their grid column wrapper', () => {
+  const searchGrid = {};
+  const column = { parentElement: searchGrid };
+  const card = {
+    parentElement: column,
+    closest(selector) {
+      return selector === '.video-list.row' ? searchGrid : null;
+    },
+  };
+
+  assert.equal(filter.findLayoutCardRoot(card), column);
+});
+
+test('classifies ad markers without false positives on ordinary videos', () => {
+  assert.deepEqual(
+    filter.classifySignals({
+      classNames: 'bili-video-card',
+      hrefs: ['//cm.bilibili.com/cm/api/fees/pc/sync/v2?msg=test'],
+      badgeTexts: ['94852'],
+      hasAdMarker: true,
+      hasLiveMarker: false,
+    }),
+    { live: false, ad: true }
+  );
+
+  assert.deepEqual(
+    filter.classifySignals({
+      classNames: 'bili-video-card is-rcmd',
+      hrefs: ['https://www.bilibili.com/video/BV198411V7j7/'],
+      badgeTexts: ['12万点赞', 'CSAA Insurance Group广告'],
+      hasAdMarker: false,
+      hasLiveMarker: false,
+    }),
+    { live: false, ad: false }
+  );
+});
